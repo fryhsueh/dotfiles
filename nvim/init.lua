@@ -1,5 +1,6 @@
 -- Prerequisites (Ubuntu / WSL2):
---   sudo apt update && sudo apt install -y build-essential unzip curl nodejs npm ripgrep
+--   sudo apt update && sudo apt install -y build-essential unzip curl nodejs npm ripgrep fd-find
+--   curl -LsSf https://astral.sh/uv/install.sh | sh
 --   mkdir -p ~/.config && ln -sfn ~/.dotfiles/nvim ~/.config/nvim
 
 -- 1. Set leader keys BEFORE loading lazy.nvim so plugin keymaps bind properly
@@ -30,7 +31,9 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
--- Helper: reusable C compiler check for both Tree-sitter and startup diagnostics
+-- Shared helpers & cleared augroup (prevents duplicate autocmds)
+local user_augroup = vim.api.nvim_create_augroup("UserInitConfig", { clear = true })
+
 local function has_c_compiler()
   return vim.fn.executable("gcc") == 1
     or vim.fn.executable("clang") == 1
@@ -46,8 +49,34 @@ require("lazy").setup({
       lazy = false,
       opts = {
         notifier = { enabled = true, timeout = 5000 },
+        picker = { enabled = true },
+        explorer = {
+          enabled = true,
+          replace_netrw = true,
+        },
       },
       keys = {
+        -- Files & Buffers
+        { "<leader>ff", function() Snacks.picker.files() end, desc = "Find Files" },
+        { "<leader>fs", function() Snacks.picker.smart() end, desc = "Smart Find (Recent + Open + Files)" },
+        { "<leader>fb", function() Snacks.picker.buffers() end, desc = "Switch Open Buffers" },
+        { "<leader>fr", function() Snacks.picker.recent() end, desc = "Recent Files" },
+        { "<leader>fe", function() Snacks.explorer() end, desc = "Toggle File Explorer" },
+
+        -- Text Search (Ripgrep)
+        { "<leader>fg", function() Snacks.picker.grep() end, desc = "Grep Text in Project" },
+        { "<leader>fw", function() Snacks.picker.grep_word() end, desc = "Grep Word Under Cursor", mode = { "n", "x" } },
+
+        -- Code / LSP Navigation
+        { "gr", function() Snacks.picker.lsp_references() end, nowait = true, desc = "LSP References" },
+        { "gI", function() Snacks.picker.lsp_implementations() end, desc = "LSP Implementations" },
+        { "<leader>ss", function() Snacks.picker.lsp_symbols() end, desc = "Document Symbols" },
+        { "<leader>sS", function() Snacks.picker.lsp_workspace_symbols() end, desc = "Workspace Symbols" },
+        { "<leader>sd", function() Snacks.picker.diagnostics() end, desc = "Project Diagnostics" },
+
+        -- Utilities
+        { "<leader>fk", function() Snacks.picker.keymaps() end, desc = "Search Keymaps" },
+        { "<leader>f.", function() Snacks.picker.resume() end, desc = "Resume Last Picker" },
         { "<leader>un", function() Snacks.notifier.show_history() end, desc = "Notification History" },
       },
     },
@@ -94,6 +123,7 @@ require("lazy").setup({
         })
 
         vim.api.nvim_create_autocmd("LspAttach", {
+          group = user_augroup,
           callback = function(event)
             local opts = { buffer = event.buf }
             vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
@@ -123,32 +153,51 @@ require("lazy").setup({
   checker = { enabled = false },
 })
 
--- 4. Check system dependencies for a fresh machine setup
+-- 4. Self-diagnosing fresh-machine dependency checker
 vim.api.nvim_create_autocmd("VimEnter", {
+  group = user_augroup,
   callback = function()
-    local missing_pkgs = {}
+    local missing_apt = {}
     local details = {}
+    local commands = {}
 
     if not has_c_compiler() then
-      table.insert(missing_pkgs, "build-essential")
+      table.insert(missing_apt, "build-essential")
       table.insert(details, "- gcc (required by nvim-treesitter to compile parsers)")
     end
     if vim.fn.executable("node") == 0 or vim.fn.executable("npm") == 0 then
-      table.insert(missing_pkgs, "nodejs npm")
+      table.insert(missing_apt, "nodejs npm")
       table.insert(details, "- node/npm (required by Mason to install pyright)")
     end
     if vim.fn.executable("unzip") == 0 then
-      table.insert(missing_pkgs, "unzip")
+      table.insert(missing_apt, "unzip")
       table.insert(details, "- unzip (required by Mason to extract packages)")
     end
+    if vim.fn.executable("rg") == 0 then
+      table.insert(missing_apt, "ripgrep")
+      table.insert(details, "- rg (required by snacks.picker for live grep)")
+    end
+    if vim.fn.executable("fd") == 0 and vim.fn.executable("fdfind") == 0 then
+      table.insert(missing_apt, "fd-find")
+      table.insert(details, "- fd/fdfind (recommended by snacks.picker for fast file search)")
+    end
 
-    if #missing_pkgs > 0 then
+    if #missing_apt > 0 then
+      table.insert(commands, "sudo apt update && sudo apt install -y " .. table.concat(missing_apt, " "))
+    end
+
+    if vim.fn.executable("uv") == 0 then
+      table.insert(details, "- uv (recommended for Python virtualenvs and Dify)")
+      table.insert(commands, "curl -LsSf https://astral.sh/uv/install.sh | sh")
+    end
+
+    if #details > 0 then
       local msg = table.concat({
         "Missing system tools:",
         table.concat(details, "\n"),
         "",
         "Run in terminal:",
-        "sudo apt update && sudo apt install -y " .. table.concat(missing_pkgs, " "),
+        table.concat(commands, "\n"),
       }, "\n")
 
       vim.notify(msg, vim.log.levels.ERROR, {
@@ -160,10 +209,8 @@ vim.api.nvim_create_autocmd("VimEnter", {
 })
 
 -- =========================================================================
--- 5. Personal settings, keymaps, and <leader>r Python runner
+-- 5. Personal settings, WSL2 clipboard, keymaps, and <leader>r Python runner
 -- =========================================================================
-
-vim.opt.number = true
 
 -- Strip Windows carriage returns (\r / ^M) when pasting from Windows clipboard in WSL2
 if vim.fn.has("wsl") == 1 then
@@ -174,13 +221,26 @@ if vim.fn.has("wsl") == 1 then
       ["*"] = { "clip.exe" },
     },
     paste = {
-      ["+"] = { "powershell.exe", "-NoLogo", "-NoProfile", "-Command", "[Console]::Out.Write(((Get-Clipboard -Raw) -replace [char]13, ''))" },
-      ["*"] = { "powershell.exe", "-NoLogo", "-NoProfile", "-Command", "[Console]::Out.Write(((Get-Clipboard -Raw) -replace [char]13, ''))" },
+      ["+"] = {
+        "powershell.exe",
+        "-NoLogo",
+        "-NoProfile",
+        "-Command",
+        "[Console]::Out.Write(((Get-Clipboard -Raw) -replace [char]13, ''))",
+      },
+      ["*"] = {
+        "powershell.exe",
+        "-NoLogo",
+        "-NoProfile",
+        "-Command",
+        "[Console]::Out.Write(((Get-Clipboard -Raw) -replace [char]13, ''))",
+      },
     },
     cache_enabled = 0,
   }
 end
 
+vim.opt.number = true
 vim.opt.clipboard = "unnamedplus"
 vim.opt.foldmethod = "expr"
 vim.opt.foldexpr = "v:lua.vim.treesitter.foldexpr()"
@@ -231,6 +291,7 @@ end, { desc = "Run Python file in a fresh split" })
 
 -- Auto-save persistence session on every file write (survives terminal force-close)
 vim.api.nvim_create_autocmd("BufWritePost", {
+  group = user_augroup,
   callback = function()
     if package.loaded["persistence"] then
       require("persistence").save()
