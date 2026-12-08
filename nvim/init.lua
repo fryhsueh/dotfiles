@@ -307,6 +307,11 @@ vim.keymap.set("n", "<C-Down>", "<cmd>resize -2<cr>", { desc = "Decrease window 
 vim.keymap.set("n", "<C-Left>", "<cmd>vertical resize -4<cr>", { desc = "Decrease window width" })
 vim.keymap.set("n", "<C-Right>", "<cmd>vertical resize +4<cr>", { desc = "Increase window width" })
 
+-- Toggle a persistent terminal from Normal or Terminal mode
+vim.keymap.set({ "n", "t" }, "<C-/>", function()
+  Snacks.terminal.toggle()
+end, { desc = "Toggle Terminal" })
+
 -- Python runner (<leader>r)
 local run_buf = nil
 vim.keymap.set("n", "<leader>r", function()
