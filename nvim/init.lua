@@ -307,6 +307,10 @@ vim.keymap.set("n", "<C-Down>", "<cmd>resize -2<cr>", { desc = "Decrease window 
 vim.keymap.set("n", "<C-Left>", "<cmd>vertical resize -4<cr>", { desc = "Decrease window width" })
 vim.keymap.set("n", "<C-Right>", "<cmd>vertical resize +4<cr>", { desc = "Increase window width" })
 
+-- 3.New splits default positon
+vim.opt.splitright = true -- vertical splits (<C-v>, :vsplit) open on the right
+vim.opt.splitbelow = true -- horizontal splits (<C-s>, :split) open below
+
 -- Toggle a persistent terminal from Normal or Terminal mode
 vim.keymap.set({ "n", "t" }, "<C-/>", function()
   Snacks.terminal.toggle()
