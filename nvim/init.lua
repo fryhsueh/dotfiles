@@ -79,7 +79,7 @@ require("lazy").setup({
 			lazy = false,
 			opts = {
 				notifier = { enabled = true, timeout = 5000 },
-				picker = { enabled = true },
+				picker = { enabled = true, focus = "list" },
 				explorer = {
 					enabled = true,
 					replace_netrw = true,
